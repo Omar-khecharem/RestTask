@@ -3,6 +3,8 @@ package com.example.springresttasks.controller;
 import com.example.springresttasks.model.ErrorMessage;
 import com.example.springresttasks.model.Task;
 import com.example.springresttasks.service.TaskService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,6 +21,7 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/tasks")
+@Tag(name = "Taches", description = "Operations CRUD sur les tâches")
 public class TaskController {
 
     private final TaskService taskService;
@@ -28,18 +31,24 @@ public class TaskController {
     }
 
     @GetMapping
+    @Operation(summary = "Lister toutes les tâches")
     public List<Task> getAll() {
         return taskService.getAll();
     }
 
     @PostMapping
-    public ResponseEntity<Task> add(@RequestBody Task newTask) {
-        // L'id envoyé par le client est ignoré
+    @Operation(summary = "Créer une tâche")
+    public ResponseEntity<?> add(@RequestBody Task newTask) {
+        if (newTask.getTitre() == null || newTask.getTitre().isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorMessage("E-002", "Le champ 'titre' est obligatoire."));
+        }
         newTask.setId(0);
         return ResponseEntity.status(HttpStatus.CREATED).body(taskService.add(newTask));
     }
 
     @PutMapping("/{id}")
+    @Operation(summary = "Modifier une tâche")
     public ResponseEntity<?> update(@PathVariable("id") int id, @RequestBody Task updatedTask) {
         Optional<Task> found = taskService.findById(id);
         if (found.isEmpty()) {
@@ -57,6 +66,7 @@ public class TaskController {
     }
 
     @DeleteMapping("/{id}")
+    @Operation(summary = "Supprimer une tâche")
     public ResponseEntity<Void> delete(@PathVariable("id") int id) {
         taskService.delete(id);
         return ResponseEntity.noContent().build();
