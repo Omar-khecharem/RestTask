@@ -63,11 +63,15 @@ Pour arrêter l'application : `Ctrl + C`.
 spring-rest-tasks/
 ├── .gitignore
 ├── README.md
+├── client_python.py
 ├── pom.xml
 └── src/main/
     ├── java/com/example/springresttasks/
     │   ├── SpringRestTasksApplication.java
+    │   ├── config/OpenApiConfig.java
+    │   ├── config/SecurityConfig.java
     │   ├── controller/TaskController.java
+    │   ├── exception/GlobalExceptionHandler.java
     │   ├── model/ErrorMessage.java
     │   ├── model/Task.java
     │   └── service/TaskService.java
@@ -126,7 +130,7 @@ URL de base : `http://localhost:8080/api/tasks`
 | GET | `/api/tasks` | Lister les tâches | 200 |
 | POST | `/api/tasks` | Créer une tâche | 201 |
 | PUT | `/api/tasks/{id}` | Modifier une tâche | 200, 400, 404 |
-| DELETE | `/api/tasks/{id}` | Supprimer une tâche | 204 |
+| DELETE | `/api/tasks/{id}` | Supprimer une tâche | 204, 404 |
 
 Les exemples cURL sont écrits pour bash (Linux, macOS, Git Bash).
 
@@ -150,7 +154,7 @@ Réponse `201 Created` :
 { "id": 2, "titre": "Finir le TP", "fait": false }
 ```
 
-Un `id` envoyé par le client est ignoré. Le titre n'est pas validé à la création.
+Un `id` envoyé par le client est ignoré. Le titre est obligatoire : un titre absent, `null` ou vide renvoie `400 Bad Request` (`E-002`).
 
 ### Modifier une tâche
 
@@ -174,14 +178,17 @@ La mise à jour remplace `titre` et `fait`. Si `fait` est absent, il devient `fa
 curl -i -X DELETE http://localhost:8080/api/tasks/2
 ```
 
-Réponse `204 No Content`, même si l'identifiant n'existe pas.
+Réponse `204 No Content` si la tâche existe, `404 Not Found` (`E-001`) sinon.
 
-### Erreurs métier
+### Erreurs
 
 | Code HTTP | Code | Cause |
 |---|---|---|
-| 404 | `E-001` | La tâche à modifier n'existe pas |
-| 400 | `E-002` | Le titre est absent, vide ou composé d'espaces |
+| 404 | `E-001` | La tâche à modifier ou supprimer n'existe pas |
+| 400 | `E-002` | Le titre est absent, `null`, vide ou composé d'espaces |
+| 400 | `E-003` | Corps de requête absent ou JSON mal formé |
+| 406 | `E-004` | Format demandé par `Accept` non supporté (ex. `text/xml`) |
+| 415 | `E-005` | `Content-Type` non supporté |
 
 Exemple :
 
@@ -189,7 +196,7 @@ Exemple :
 { "code": "E-001", "detail": "La tâche avec l'ID 99 n'existe pas." }
 ```
 
-L'existence de la tâche est vérifiée avant le titre.
+Pour un `PUT`, l'existence de la tâche est vérifiée avant le titre.
 
 ## Tests avec Postman
 
@@ -209,6 +216,39 @@ Mot de passe : admin123
 
 Dans Postman, utilisez l'onglet **Authorization**, choisissez **Basic Auth**, puis saisissez ces identifiants.
 
+## Partie 2 — Scénario de test et robustesse
+
+Enchaînement de bout en bout (Basic Auth activé sur chaque requête) :
+
+| Étape | Requête | Résultat attendu |
+|---|---|---|
+| a | GET `/api/tasks` | 200, la tâche par défaut `{"id":1,...}` est présente |
+| b | POST `/api/tasks` `{"titre":"...","fait":false}` | 201, l'ID retourné vaut 2 |
+| c | GET `/api/tasks` | 200, la nouvelle tâche apparaît |
+| d | PUT `/api/tasks/2` `{"titre":"...","fait":true}` | 200, titre et état modifiés |
+| e | GET `/api/tasks` | 200, la modification est visible |
+| f | DELETE `/api/tasks/2` | 204, corps vide |
+| g | GET `/api/tasks` | 200, la tâche créée n'apparaît plus |
+
+Cas d'erreur :
+
+| Requête | Code HTTP | Réponse / explication |
+|---|---|---|
+| POST corps vide | 400 | `E-003`, Spring ne peut pas désérialiser un corps absent |
+| POST JSON mal formé (virgule oubliée) | 400 | `E-003`, Jackson lève `HttpMessageNotReadableException` |
+| PUT sans propriété `titre` | 400 | `E-002`, le champ désérialisé vaut `null` |
+| PUT `"titre": null` | 400 | `E-002`, même raison |
+| PUT `"titre": ""` | 400 | `E-002`, chaîne vide ou blanche refusée |
+| PUT `/api/tasks/99` | 404 | `E-001`, aucune tâche avec cet ID |
+| DELETE `/api/tasks/99` | 404 | `E-001`, rien à supprimer |
+| GET avec `Accept: text/xml` | 406 | Format non supporté, le serveur ne produit que du JSON |
+
+Le `400` signale une requête mal formée ou invalide, le `404` une ressource
+absente et le `406` un problème de négociation de contenu (et non de ressource).
+L'en-tête `Accept` indique le format de représentation attendu par le client :
+le service ne produisant que du JSON, il répond `406 Not Acceptable` pour
+`text/xml`.
+
 ## Documentation Swagger
 
 Avec l'application démarrée, ouvrez :
@@ -220,24 +260,26 @@ Swagger UI peut accéder aux endpoints sans authentification pour la documentati
 
 ## Client Python
 
-Le client Python est volontairement placé hors du projet Spring Boot :
+Le client Python est un programme externe à l'application Spring Boot, mais versionné à la racine du dépôt :
 
 ```text
-RestTask/
-├── RestTask-spring/       Projet Maven Spring Boot
+spring-rest-tasks/
+├── pom.xml
+├── src/
+├── README.md
 └── client_python.py       Client Python utilisant requests
 ```
 
-Il sert à démontrer l'interopérabilité entre le service Java REST et un client externe. Il utilise HTTP Basic avec `admin` / `admin123`, puis exécute une séquence GET → POST → PUT → DELETE.
+Il sert à démontrer l'interopérabilité entre le service Java REST et un client externe. Chaque opération est encapsulée dans une fonction (`get_tasks`, `create_task`, `update_task`, `delete_task`). Il utilise HTTP Basic avec `admin` / `admin123`, exécute la séquence GET → POST → PUT → DELETE, puis vérifie les cas d'erreur (corps vide, JSON mal formé, titre invalide, ID absent, `Accept: text/xml`, absence d'identifiants).
 
-Depuis le dossier parent `RestTask`, installez la bibliothèque puis lancez le client :
+Depuis la racine du projet, installez la bibliothèque puis lancez le client :
 
 ```bash
 pip install requests
 python client_python.py
 ```
 
-L'application Spring Boot doit être démarrée avant l'exécution du client.
+L'URL de l'API peut être changée avec la variable d'environnement `TASKS_API_URL` (par défaut `http://localhost:8080/api/tasks`). L'application Spring Boot doit être démarrée avant l'exécution du client.
 
 ## Dépannage
 
@@ -254,5 +296,5 @@ Projet pédagogique :
 
 - les données sont perdues à chaque redémarrage ;
 - le stockage n'est pas prévu pour des accès concurrents ;
-- aucune authentification ni documentation OpenAPI ;
-- aucun test unitaire.
+- les identifiants HTTP Basic sont codés en dur dans la configuration ;
+- aucun test unitaire automatisé.

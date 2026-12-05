@@ -1,7 +1,10 @@
 package com.example.springresttasks.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 public class Task {
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private int id = 0;
     private String titre;
     private boolean fait;

@@ -4,6 +4,7 @@ import com.example.springresttasks.model.ErrorMessage;
 import com.example.springresttasks.model.Task;
 import com.example.springresttasks.service.TaskService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +23,7 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/tasks")
 @Tag(name = "Taches", description = "Operations CRUD sur les tâches")
+@SecurityRequirement(name = "basicAuth")
 public class TaskController {
 
     private final TaskService taskService;
@@ -67,8 +69,11 @@ public class TaskController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Supprimer une tâche")
-    public ResponseEntity<Void> delete(@PathVariable("id") int id) {
-        taskService.delete(id);
+    public ResponseEntity<?> delete(@PathVariable("id") int id) {
+        if (!taskService.delete(id)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorMessage("E-001", "La tâche avec l'ID " + id + " n'existe pas."));
+        }
         return ResponseEntity.noContent().build();
     }
 }
